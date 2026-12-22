@@ -47,7 +47,9 @@ API lista en https://backend-react-fcsl.onrender.com/api-backend
 | Método | Ruta | ¿Token? | Descripción |
 | --- | --- | --- | --- |
 | GET | `/health` | No | Verificar que el servidor responde |
-| POST | `/auth/register` | No | Registrar un usuario nuevo |
+| POST | `/auth/register` | No | Crear una cuenta pendiente y enviar OTP |
+| POST | `/auth/verify-email` | No | Verificar el correo y obtener token |
+| POST | `/auth/resend-verification` | No | Reenviar código OTP |
 | POST | `/auth/login` | No | Iniciar sesión y obtener token |
 | GET | `/auth/me` | Sí | Datos del usuario autenticado |
 | GET | `/posts` | No | Listar todos los posts |
@@ -77,10 +79,14 @@ API lista en https://backend-react-fcsl.onrender.com/api-backend
 
 El backend usa **JWT (JSON Web Token)**. El flujo es:
 
-1. El cliente hace `POST /auth/login` (o `/auth/register`) con email y contraseña.
-2. El servidor responde con un `token` y los datos del `user`.
-3. El cliente **guarda el token** (por ejemplo en `localStorage`).
-4. Para consumir endpoints protegidos, el cliente envía el token en el header:
+1. Para registrarse, el cliente envía sus datos con `POST /auth/register`.
+2. El servidor envía un código de 6 dígitos al correo. El cliente lo confirma
+   con `POST /auth/verify-email`; el código vence en 10 minutos y permite cinco intentos.
+3. La verificación responde con el `token` y los datos del `user`. Si el código
+   no llega, se solicita otro con `POST /auth/resend-verification` (espera mínima: 60 segundos).
+4. Para volver a entrar, se usa `POST /auth/login`. El cliente **guarda el token**
+   (por ejemplo en `localStorage`).
+5. Para consumir endpoints protegidos, el cliente envía el token en el header:
 
 ```
 Authorization: Bearer eyJhbGciOiJIUzI1NiIs...
@@ -88,8 +94,8 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIs...
 
 ### POST `/auth/register`
 
-Crea un usuario nuevo y devuelve el token (queda logueado de inmediato).
-**No requiere token.**
+Crea una cuenta pendiente y envía un código de verificación al correo. No
+permite iniciar sesión hasta verificar el email. **No requiere token.**
 
 **Body:**
 
@@ -110,15 +116,8 @@ Crea un usuario nuevo y devuelve el token (queda logueado de inmediato).
 
 ```json
 {
-  "user": {
-    "id": "674f2a9c1e5b8d0f3a4b5c6d",
-    "name": "Ana",
-    "lastName": "Pérez",
-    "rut": "20.123.456-5",
-    "email": "ana@correo.cl",
-    "createdAt": "2026-10-28T03:30:00.000Z"
-  },
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+  "message": "Te enviamos un código de verificación a tu correo.",
+  "email": "ana@correo.cl"
 }
 ```
 
@@ -129,6 +128,27 @@ Crea un usuario nuevo y devuelve el token (queda logueado de inmediato).
 | 400 | Datos inválidos (ver [formato de errores](#formato-de-errores)) | `{"error": "campo: mensaje", "details": [...]}` |
 | 409 | El email ya está registrado | `{"error": "El email ya está registrado"}` |
 | 409 | El RUT ya está registrado | `{"error": "El RUT ya está registrado"}` |
+| 503 | El servicio de correo no pudo enviar el código | `{"error": "..."}` |
+
+### POST `/auth/verify-email`
+
+Confirma el código enviado al registrarse. Al tener éxito, devuelve los datos
+del usuario y el token JWT. El código vence en diez minutos y se puede usar
+una sola vez.
+
+**Body:** `{ "email": "ana@correo.cl", "code": "123456" }`
+
+**Respuesta `200 OK`:** `{ "user": { ... }, "token": "eyJ..." }`
+
+Los códigos inválidos o vencidos responden `400`; al quinto intento responde
+`429`.
+
+### POST `/auth/resend-verification`
+
+Solicita un código nuevo para una cuenta pendiente de verificación. El código
+anterior queda invalidado; se permite un reenvío cada 60 segundos.
+
+**Body:** `{ "email": "ana@correo.cl" }`
 
 ### POST `/auth/login`
 
@@ -165,6 +185,7 @@ Inicia sesión y devuelve el token. **No requiere token.**
 | --- | --- | --- |
 | 400 | Body inválido | `{"error": "campo: mensaje", "details": [...]}` |
 | 401 | Email o contraseña incorrectos | `{"error": "Credenciales inválidas"}` |
+| 403 | Email pendiente de verificación | `{"error": "Verifica tu correo antes de iniciar sesión.", "code": "EMAIL_NOT_VERIFIED"}` |
 
 ### GET `/auth/me`
 

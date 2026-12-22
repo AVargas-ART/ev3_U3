@@ -38,3 +38,23 @@ Deploy: https://cayocft.github.io/mi-clase-react/
 ## Stack
 
 React 19 · React Router (HashRouter) · Tailwind CSS 4 · Vite 8
+
+## Recuperación de contraseña y notificaciones
+
+El frontend incluye:
+
+- Solicitud de restablecimiento desde la pantalla de acceso.
+- Vista de nueva contraseña mediante `/#/restablecer/:token`.
+- Bandeja de notificaciones en tiempo real para publicaciones de compañeros seguidos y comentarios sobre publicaciones propias.
+
+El envío de correo y la gestión segura del token requieren estos endpoints en el backend:
+
+```text
+POST /auth/forgot-password
+Body: { "email": "ana@correo.cl" }
+
+POST /auth/reset-password
+Body: { "token": "<token>", "password": "<contraseña>" }
+```
+
+La solicitud debe responder de forma uniforme exista o no el correo. El token debe expirar, ser de un solo uso y almacenarse como hash. El backend también debe crear los correos a partir de las preferencias de los usuarios al publicar, reaccionar o comentar.

@@ -1,11 +1,18 @@
 import { useEffect, useState } from 'react'
 import { HashRouter, NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import Acceso from './pages/Acceso'
+import Terminos from './pages/Terminos'
 import MiMural from './pages/MiMural'
 import MisCompaneros from './pages/MisCompaneros'
 import Mural from './pages/Mural'
 import Publicaciones from './pages/Publicaciones'
-import { conectarStream, desconectarStream } from './services/stream'
+import {
+  conectarStream,
+  desconectarStream,
+  suscribirseMensajes,
+} from './services/stream'
+import { obtenerAmigos } from './services/usuario'
+import { obtenerMisPublicaciones } from './services/publicacion'
 
 const logoCft = `${import.meta.env.BASE_URL}logo_cft.svg`
 
@@ -27,6 +34,10 @@ function usuarioGuardado() {
 
 function App() {
   const [usuario, setUsuario] = useState(usuarioGuardado)
+  const [notificaciones, setNotificaciones] = useState([])
+  const [notificacionesAbiertas, setNotificacionesAbiertas] = useState(false)
+  const [amigosSeguidos, setAmigosSeguidos] = useState(new Set())
+  const [misPostIds, setMisPostIds] = useState(new Set())
 
   // el canal de tiempo real vive mientras haya sesión: se abre al entrar
   // (o al recargar con sesión guardada) y se cierra al salir
@@ -35,6 +46,45 @@ function App() {
     conectarStream()
     return () => desconectarStream()
   }, [usuario])
+
+  useEffect(() => {
+    if (!usuario) return
+    obtenerAmigos()
+      .then((amigos) => setAmigosSeguidos(new Set(amigos.map((amigo) => amigo.id))))
+      .catch(() => {})
+    obtenerMisPublicaciones()
+      .then((datos) => setMisPostIds(new Set((datos.posts || []).map((post) => post.id))))
+      .catch(() => {})
+  }, [usuario])
+
+  useEffect(() => {
+    if (!usuario) return
+    const quitarMensajes = suscribirseMensajes((mensaje) => {
+      let texto = ''
+      if (
+        mensaje.type === 'post:new' &&
+        amigosSeguidos.has(mensaje.post?.author?.id)
+      ) {
+        texto = `${mensaje.post.author.name} publicó: ${mensaje.post.title || 'Nueva publicación'}`
+      } else if (
+        mensaje.type === 'comment:new' &&
+        misPostIds.has(mensaje.postId)
+      ) {
+        texto = 'Alguien comentó una publicación tuya'
+      }
+
+      if (texto) {
+        setNotificaciones((actuales) =>
+          [
+            { id: `${mensaje.type}-${mensaje.postId || mensaje.post?.id}-${Date.now()}`, texto, fecha: new Date() },
+            ...actuales,
+          ].slice(0, 20),
+        )
+      }
+    })
+
+    return quitarMensajes
+  }, [usuario, amigosSeguidos, misPostIds])
 
   function entrar(datos) {
     localStorage.setItem('token', datos.token)
@@ -50,7 +100,16 @@ function App() {
 
   // sin sesión no se puede ver nada de la app: solo la pantalla de acceso
   if (!usuario || !localStorage.getItem('token')) {
-    return <Acceso alEntrar={entrar} />
+    return (
+      <HashRouter>
+        <Routes>
+          <Route path="/terminos" element={<Terminos />} />
+          <Route path="/recuperar" element={<Acceso alEntrar={entrar} vistaInicial="recuperar" />} />
+          <Route path="/restablecer/:token" element={<Acceso alEntrar={entrar} vistaInicial="restablecer" />} />
+          <Route path="*" element={<Acceso alEntrar={entrar} />} />
+        </Routes>
+      </HashRouter>
+    )
   }
 
   return (
@@ -128,6 +187,46 @@ function App() {
                   {usuario.name} {usuario.lastName}
                 </span>
               </span>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setNotificacionesAbiertas((abiertas) => !abiertas)}
+                  aria-label="Notificaciones"
+                  className="relative flex h-9 w-9 items-center justify-center rounded-full border border-neutral-300 text-neutral-600 transition-colors hover:bg-neutral-100"
+                >
+                  <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0" />
+                  </svg>
+                  {notificaciones.length > 0 && (
+                    <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-cft-coral px-1 text-[10px] font-bold text-white">
+                      {notificaciones.length > 9 ? '9+' : notificaciones.length}
+                    </span>
+                  )}
+                </button>
+                {notificacionesAbiertas && (
+                  <div className="absolute right-0 z-20 mt-2 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xl">
+                    <div className="flex items-center justify-between border-b border-neutral-100 px-4 py-3">
+                      <h2 className="text-sm font-bold text-cft-carbon">Notificaciones</h2>
+                      {notificaciones.length > 0 && (
+                        <button type="button" onClick={() => setNotificaciones([])} className="text-xs font-semibold text-cft-naranja hover:text-cft-coral">
+                          Marcar todas como leídas
+                        </button>
+                      )}
+                    </div>
+                    {notificaciones.length === 0 ? (
+                      <p className="px-4 py-8 text-center text-sm text-neutral-500">No tienes nuevas notificaciones.</p>
+                    ) : (
+                      <div className="max-h-80 divide-y divide-neutral-100 overflow-y-auto">
+                        {notificaciones.map((notificacion) => (
+                          <div key={notificacion.id} className="px-4 py-3 text-sm text-neutral-700">
+                            {notificacion.texto}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={salir}

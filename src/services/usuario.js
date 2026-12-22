@@ -62,7 +62,7 @@ export async function iniciarSesion(credenciales) {
   )
 }
 
-// POST /auth/register → crea un usuario y devuelve { user, token }
+// POST /auth/register → crea una cuenta pendiente y envía un código de verificación
 export async function registrarUsuario(usuario) {
   return apiFetch(
     '/auth/register',
@@ -72,5 +72,61 @@ export async function registrarUsuario(usuario) {
       body: JSON.stringify(usuario), // el body debe viajar como texto
     },
     'No se pudo registrar el usuario',
+  )
+}
+
+// POST /auth/verify-email → verifica el correo y devuelve { user, token }
+export async function verificarCorreo(email, code) {
+  return apiFetch(
+    '/auth/verify-email',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, code }),
+    },
+    'No se pudo verificar el correo',
+  )
+}
+
+// POST /auth/resend-verification → solicita un nuevo código de verificación
+export async function reenviarCodigoVerificacion(email) {
+  return apiFetch(
+    '/auth/resend-verification',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    },
+    'No se pudo reenviar el código',
+  )
+}
+
+// POST /auth/forgot-password
+// El backend debe responder siempre con éxito para evitar revelar si un
+// correo existe. Cuando el usuario exista, envía un enlace con token temporal.
+export async function solicitarRestablecimiento(email) {
+  return apiFetch(
+    '/auth/forgot-password',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    },
+    'No se pudo solicitar el restablecimiento',
+  )
+}
+
+// POST /auth/reset-password
+// El token debe ser de un solo uso, tener expiración corta y almacenarse
+// de forma segura en el backend (hash); nunca debe quedar en el usuario.
+export async function restablecerPassword(token, password) {
+  return apiFetch(
+    '/auth/reset-password',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, password }),
+    },
+    'No se pudo restablecer la contraseña',
   )
 }

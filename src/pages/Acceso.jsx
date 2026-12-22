@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
 import { API_URL } from '../services/api'
-import { iniciarSesion, registrarUsuario } from '../services/usuario'
+import {
+  iniciarSesion,
+  registrarUsuario,
+  reenviarCodigoVerificacion,
+  solicitarRestablecimiento,
+  restablecerPassword,
+  verificarCorreo,
+} from '../services/usuario'
 
 const logoCft = `${import.meta.env.BASE_URL}logo_cft.svg`
 
@@ -13,15 +21,20 @@ const MENSAJE_DESPERTANDO =
   'El servidor está despertando, puede tardar hasta 1 minuto…'
 
 // Pantalla de acceso: solo se puede entrar a la app iniciando sesión o registrándose
-function Acceso({ alEntrar }) {
-  const [vista, setVista] = useState('login')
+function Acceso({ alEntrar, vistaInicial = 'login' }) {
+  const { token } = useParams()
+  const [vista, setVista] = useState(vistaInicial)
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [codigoVerificacion, setCodigoVerificacion] = useState('')
 
   const [name, setName] = useState('')
   const [lastName, setLastName] = useState('')
   const [rut, setRut] = useState('')
+  const [aceptaTerminos, setAceptaTerminos] = useState(false)
+  const [passwordNueva, setPasswordNueva] = useState('')
+  const [passwordConfirmacion, setPasswordConfirmacion] = useState('')
 
   const [feedback, setFeedback] = useState('')
   const [enviando, setEnviando] = useState(false)
@@ -51,6 +64,9 @@ function Acceso({ alEntrar }) {
       const datos = await iniciarSesion({ email, password })
       alEntrar(datos)
     } catch (error) {
+      if (error.datos?.code === 'EMAIL_NOT_VERIFIED') {
+        setVista('verificar')
+      }
       setFeedback(error.message)
     } finally {
       clearTimeout(avisoLento)
@@ -73,11 +89,79 @@ function Acceso({ alEntrar }) {
         email,
         password,
       })
-      alEntrar(datos)
+      setCodigoVerificacion('')
+      setVista('verificar')
+      setFeedback(datos.message)
     } catch (error) {
       setFeedback(error.message)
     } finally {
       clearTimeout(avisoLento)
+      setEnviando(false)
+    }
+  }
+
+  async function enviarVerificacion(e) {
+    e.preventDefault()
+    setFeedback('')
+    setEnviando(true)
+    try {
+      const datos = await verificarCorreo(email, codigoVerificacion)
+      alEntrar(datos)
+    } catch (error) {
+      setFeedback(error.message)
+    } finally {
+      setEnviando(false)
+    }
+  }
+
+  async function reenviarCodigo() {
+    setFeedback('')
+    setEnviando(true)
+    try {
+      const datos = await reenviarCodigoVerificacion(email)
+      setFeedback(datos.message)
+    } catch (error) {
+      setFeedback(error.message)
+    } finally {
+      setEnviando(false)
+    }
+  }
+
+  async function enviarRecuperacion(e) {
+    e.preventDefault()
+    setFeedback('')
+    setEnviando(true)
+    try {
+      await solicitarRestablecimiento(email)
+      setFeedback('Si el correo está registrado, recibirás un enlace para restablecer tu contraseña.')
+    } catch (error) {
+      setFeedback(error.message)
+    } finally {
+      setEnviando(false)
+    }
+  }
+
+  async function enviarRestablecimiento(e) {
+    e.preventDefault()
+    setFeedback('')
+    if (passwordNueva !== passwordConfirmacion) {
+      setFeedback('Las contraseñas no coinciden.')
+      return
+    }
+    if (passwordNueva.length < 6) {
+      setFeedback('La contraseña debe tener al menos 6 caracteres.')
+      return
+    }
+    setEnviando(true)
+    try {
+      await restablecerPassword(token, passwordNueva)
+      setPasswordNueva('')
+      setPasswordConfirmacion('')
+      setVista('login')
+      setFeedback('Contraseña actualizada. Ya puedes iniciar sesión.')
+    } catch (error) {
+      setFeedback(error.message)
+    } finally {
       setEnviando(false)
     }
   }
@@ -195,6 +279,14 @@ function Acceso({ alEntrar }) {
                 </button>
               </form>
 
+              <button
+                type="button"
+                onClick={() => cambiarVista('recuperar')}
+                className="mt-3 w-full text-center text-sm font-semibold text-cft-naranja hover:text-cft-coral"
+              >
+                ¿Olvidaste tu contraseña?
+              </button>
+
               <div className="my-5 border-t border-neutral-200" />
 
               <button
@@ -205,7 +297,7 @@ function Acceso({ alEntrar }) {
                 Crear cuenta nueva
               </button>
             </>
-          ) : (
+          ) : vista === 'registro' ? (
             <>
               <h2 className="text-xl font-bold tracking-tight text-cft-carbon">
                 Crear cuenta
@@ -299,6 +391,26 @@ function Acceso({ alEntrar }) {
                   />
                 </div>
 
+                <label className="flex items-start gap-3 text-sm leading-5 text-neutral-600">
+                  <input
+                    type="checkbox"
+                    checked={aceptaTerminos}
+                    onChange={(e) => setAceptaTerminos(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-cft-naranja"
+                    required
+                  />
+                  <span>
+                    Al registrarte estás aceptando los{' '}
+                    <Link
+                      to="/terminos"
+                      className="font-semibold text-cft-naranja underline decoration-cft-naranja/40 underline-offset-2 hover:text-cft-coral"
+                    >
+                      términos y condiciones
+                    </Link>{' '}
+                    de la página.
+                  </span>
+                </label>
+
                 {feedback && (
                   <p
                     role="alert"
@@ -310,7 +422,7 @@ function Acceso({ alEntrar }) {
 
                 <button
                   type="submit"
-                  disabled={enviando}
+                  disabled={enviando || !aceptaTerminos}
                   className="w-full rounded-xl bg-cft-naranja py-3 text-sm font-semibold text-white shadow-md shadow-cft-naranja/25 transition-colors hover:bg-cft-coral disabled:cursor-wait disabled:opacity-60"
                 >
                   {enviando ? 'Creando cuenta…' : 'Registrarme'}
@@ -325,6 +437,134 @@ function Acceso({ alEntrar }) {
                 className="w-full rounded-xl border border-neutral-300 py-3 text-sm font-semibold text-cft-carbon transition-colors hover:bg-neutral-50"
               >
                 Ya tengo cuenta — iniciar sesión
+              </button>
+            </>
+          ) : vista === 'verificar' ? (
+            <>
+              <h2 className="text-xl font-bold tracking-tight text-cft-carbon">
+                Verifica tu correo
+              </h2>
+              <p className="mt-1 text-sm text-neutral-500">
+                Ingresa el código de 6 dígitos que enviamos a {email}. Vence en 10 minutos.
+              </p>
+              <form onSubmit={enviarVerificacion} className="mt-5 space-y-4">
+                <div>
+                  <label htmlFor="codigo-verificacion" className={labelClass}>
+                    Código de verificación
+                  </label>
+                  <input
+                    id="codigo-verificacion"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    placeholder="123456"
+                    value={codigoVerificacion}
+                    onChange={(e) => setCodigoVerificacion(e.target.value.replace(/\D/g, ''))}
+                    className={inputClass}
+                    required
+                  />
+                </div>
+                {feedback && (
+                  <p role="alert" className="rounded-xl border border-cft-coral/50 bg-cft-durazno/20 px-4 py-3 text-center text-sm text-cft-carbon">
+                    {feedback}
+                  </p>
+                )}
+                <button type="submit" disabled={enviando || codigoVerificacion.length !== 6} className="w-full rounded-xl bg-cft-naranja py-3 text-sm font-semibold text-white shadow-md shadow-cft-naranja/25 transition-colors hover:bg-cft-coral disabled:cursor-wait disabled:opacity-60">
+                  {enviando ? 'Verificando…' : 'Verificar correo'}
+                </button>
+              </form>
+              <button type="button" onClick={reenviarCodigo} disabled={enviando} className="mt-3 w-full text-center text-sm font-semibold text-cft-naranja hover:text-cft-coral disabled:opacity-60">
+                Reenviar código
+              </button>
+              <button type="button" onClick={() => cambiarVista('login')} className="mt-4 w-full rounded-xl border border-neutral-300 py-3 text-sm font-semibold text-cft-carbon transition-colors hover:bg-neutral-50">
+                Volver a iniciar sesión
+              </button>
+            </>
+          ) : vista === 'recuperar' ? (
+            <>
+              <h2 className="text-xl font-bold tracking-tight text-cft-carbon">
+                Recuperar contraseña
+              </h2>
+              <p className="mt-1 text-sm text-neutral-500">
+                Ingresa tu correo y te enviaremos un enlace temporal si existe una cuenta.
+              </p>
+              <form onSubmit={enviarRecuperacion} className="mt-5 space-y-4">
+                <div>
+                  <label htmlFor="recuperar-email" className={labelClass}>
+                    Correo electrónico
+                  </label>
+                  <input
+                    id="recuperar-email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="estudiante@cft.cl"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className={inputClass}
+                    required
+                  />
+                </div>
+                {feedback && (
+                  <p role="alert" className="rounded-xl border border-cft-coral/50 bg-cft-durazno/20 px-4 py-3 text-center text-sm text-cft-carbon">
+                    {feedback}
+                  </p>
+                )}
+                <button type="submit" disabled={enviando} className="w-full rounded-xl bg-cft-naranja py-3 text-sm font-semibold text-white shadow-md shadow-cft-naranja/25 transition-colors hover:bg-cft-coral disabled:cursor-wait disabled:opacity-60">
+                  {enviando ? 'Enviando…' : 'Enviar enlace'}
+                </button>
+              </form>
+              <button type="button" onClick={() => cambiarVista('login')} className="mt-4 w-full rounded-xl border border-neutral-300 py-3 text-sm font-semibold text-cft-carbon transition-colors hover:bg-neutral-50">
+                Volver a iniciar sesión
+              </button>
+            </>
+          ) : (
+            <>
+              <h2 className="text-xl font-bold tracking-tight text-cft-carbon">
+                Crear nueva contraseña
+              </h2>
+              <p className="mt-1 text-sm text-neutral-500">
+                El enlace es válido por un tiempo limitado.
+              </p>
+              <form onSubmit={enviarRestablecimiento} className="mt-5 space-y-4">
+                <div>
+                  <label htmlFor="password-nueva" className={labelClass}>Nueva contraseña</label>
+                  <input
+                    id="password-nueva"
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={6}
+                    value={passwordNueva}
+                    onChange={(e) => setPasswordNueva(e.target.value)}
+                    className={inputClass}
+                    required
+                  />
+                </div>
+                <div>
+                  <label htmlFor="password-confirmacion" className={labelClass}>Confirmar contraseña</label>
+                  <input
+                    id="password-confirmacion"
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={6}
+                    value={passwordConfirmacion}
+                    onChange={(e) => setPasswordConfirmacion(e.target.value)}
+                    className={inputClass}
+                    required
+                  />
+                </div>
+                {feedback && (
+                  <p role="alert" className="rounded-xl border border-cft-coral/50 bg-cft-durazno/20 px-4 py-3 text-center text-sm text-cft-carbon">
+                    {feedback}
+                  </p>
+                )}
+                <button type="submit" disabled={enviando || !token} className="w-full rounded-xl bg-cft-naranja py-3 text-sm font-semibold text-white shadow-md shadow-cft-naranja/25 transition-colors hover:bg-cft-coral disabled:cursor-wait disabled:opacity-60">
+                  {enviando ? 'Guardando…' : 'Guardar contraseña'}
+                </button>
+              </form>
+              <button type="button" onClick={() => cambiarVista('login')} className="mt-4 w-full rounded-xl border border-neutral-300 py-3 text-sm font-semibold text-cft-carbon transition-colors hover:bg-neutral-50">
+                Volver a iniciar sesión
               </button>
             </>
           )}
