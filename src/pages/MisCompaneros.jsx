@@ -3,6 +3,7 @@ import {
   buscarUsuarios,
   dejarDeSeguirUsuario,
   obtenerAmigos,
+  obtenerSeguidores,
   seguirUsuario,
 } from '../services/usuario'
 
@@ -233,6 +234,8 @@ function ModalDejarDeSeguir({ usuario, enviando, alCancelar, alConfirmar }) {
 
 function MisCompaneros({ alExpirarSesion }) {
   const [amigos, setAmigos] = useState([])
+  const [seguidores, setSeguidores] = useState([])
+  const [pestaña, setPestaña] = useState('siguiendo')
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState(null)
   const [busqueda, setBusqueda] = useState('')
@@ -252,8 +255,11 @@ function MisCompaneros({ alExpirarSesion }) {
 
   // carga inicial: la lista de amigos al entrar a la vista
   useEffect(() => {
-    obtenerAmigos()
-      .then(setAmigos)
+    Promise.all([obtenerAmigos(), obtenerSeguidores()])
+      .then(([amigosObtenidos, seguidoresObtenidos]) => {
+        setAmigos(amigosObtenidos)
+        setSeguidores(seguidoresObtenidos)
+      })
       .catch((e) => {
         if (e.status === 401) {
           alExpirarSesion?.()
@@ -431,6 +437,31 @@ function MisCompaneros({ alExpirarSesion }) {
         </div>
       )}
 
+      <div className="inline-flex rounded-full border border-neutral-200 bg-white p-1 shadow-sm">
+        <button
+          type="button"
+          onClick={() => setPestaña('siguiendo')}
+          className={`rounded-full px-4 py-2 text-sm font-semibold transition-colors ${
+            pestaña === 'siguiendo'
+              ? 'bg-cft-durazno/40 text-cft-naranja'
+              : 'text-neutral-500 hover:text-cft-carbon'
+          }`}
+        >
+          Siguiendo · {amigos.length}
+        </button>
+        <button
+          type="button"
+          onClick={() => setPestaña('seguidores')}
+          className={`rounded-full px-4 py-2 text-sm font-semibold transition-colors ${
+            pestaña === 'seguidores'
+              ? 'bg-cft-durazno/40 text-cft-naranja'
+              : 'text-neutral-500 hover:text-cft-carbon'
+          }`}
+        >
+          Seguidores · {seguidores.length}
+        </button>
+      </div>
+
       {/* resultados de búsqueda: solo con 2+ caracteres */}
       {hayBusqueda && (
         <section className="space-y-3" aria-live="polite">
@@ -470,8 +501,8 @@ function MisCompaneros({ alExpirarSesion }) {
         </section>
       )}
 
-      {/* mis amigos: usuarios que sigo */}
-      <section className="space-y-3">
+      {/* Mis amigos: usuarios que sigo */}
+      {pestaña === 'siguiendo' && <section className="space-y-3">
         <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-400">
           Mis amigos{!cargando && ` · ${amigos.length}`}
         </p>
@@ -548,7 +579,37 @@ function MisCompaneros({ alExpirarSesion }) {
             ))}
           </div>
         )}
-      </section>
+      </section>}
+
+      {pestaña === 'seguidores' && (
+        <section className="space-y-3">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-400">
+            Personas que te siguen · {seguidores.length}
+          </p>
+          {cargando ? (
+            <div className="rounded-2xl border border-neutral-200 bg-white p-8 text-center text-sm text-neutral-400">Cargando seguidores…</div>
+          ) : seguidores.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-neutral-300 bg-white p-10 text-center">
+              <p className="font-medium text-neutral-700">Todavía no tienes seguidores</p>
+              <p className="mt-1 text-sm text-neutral-400">Cuando alguien te siga aparecerá aquí.</p>
+            </div>
+          ) : (
+            <div className="divide-y divide-neutral-100 overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm">
+              {seguidores.map((u, i) => (
+                <FilaResultado
+                  key={u.id}
+                  usuario={u}
+                  indice={i}
+                  siguiendo={siguiendoIds.has(u.id)}
+                  enviando={!!enviando[u.id]}
+                  alSeguir={seguir}
+                  alConfirmarDejar={setConfirmarDejar}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* alerta previa al dejar de seguir */}
       {confirmarDejar && (

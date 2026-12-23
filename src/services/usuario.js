@@ -29,6 +29,52 @@ export async function obtenerAmigos() {
   return datos.following
 }
 
+// GET /users/me/followers → { followers } con los usuarios que me siguen
+export async function obtenerSeguidores() {
+  const datos = await apiFetch(
+    '/users/me/followers',
+    {},
+    'No se pudieron obtener tus seguidores',
+  )
+  return datos.followers
+}
+
+// GET /auth/me → perfil completo del usuario autenticado
+export async function obtenerMiPerfil() {
+  const datos = await apiFetch(
+    '/auth/me',
+    {},
+    'No se pudo obtener tu perfil',
+  )
+  return datos.user
+}
+
+// PUT /auth/me → edita nombre, apellido y RUT
+export async function actualizarMiPerfil(datosPerfil) {
+  return apiFetch(
+    '/auth/me',
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(datosPerfil),
+    },
+    'No se pudo actualizar tu perfil',
+  )
+}
+
+// PUT /auth/me/password → cambio seguro de contraseña
+export async function cambiarPassword(datosPassword) {
+  return apiFetch(
+    '/auth/me/password',
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(datosPassword),
+    },
+    'No se pudo cambiar la contraseña',
+  )
+}
+
 // POST /users/:id/follow → { following: true, followersCount }
 // 409 = ya lo sigo (el estado queda correcto igual)
 export async function seguirUsuario(usuarioId) {

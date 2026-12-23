@@ -6,6 +6,7 @@ import MiMural from './pages/MiMural'
 import MisCompaneros from './pages/MisCompaneros'
 import Mural from './pages/Mural'
 import Publicaciones from './pages/Publicaciones'
+import Perfil from './pages/Perfil'
 import {
   conectarStream,
   desconectarStream,
@@ -32,10 +33,24 @@ function usuarioGuardado() {
   }
 }
 
+function claveNotificaciones(user) {
+  return `notifications:${user?.id || user?._id || 'anon'}`
+}
+
+function notificacionesGuardadas(user) {
+  try {
+    const datos = JSON.parse(localStorage.getItem(claveNotificaciones(user)) || '[]')
+    return Array.isArray(datos) ? datos : []
+  } catch {
+    return []
+  }
+}
+
 function App() {
   const [usuario, setUsuario] = useState(usuarioGuardado)
-  const [notificaciones, setNotificaciones] = useState([])
+  const [notificaciones, setNotificaciones] = useState(() => notificacionesGuardadas(usuarioGuardado()))
   const [notificacionesAbiertas, setNotificacionesAbiertas] = useState(false)
+  const [menuPerfilAbierto, setMenuPerfilAbierto] = useState(false)
   const [amigosSeguidos, setAmigosSeguidos] = useState(new Set())
   const [misPostIds, setMisPostIds] = useState(new Set())
 
@@ -59,6 +74,11 @@ function App() {
 
   useEffect(() => {
     if (!usuario) return
+    localStorage.setItem(claveNotificaciones(usuario), JSON.stringify(notificaciones))
+  }, [usuario, notificaciones])
+
+  useEffect(() => {
+    if (!usuario) return
     const quitarMensajes = suscribirseMensajes((mensaje) => {
       let texto = ''
       if (
@@ -71,6 +91,13 @@ function App() {
         misPostIds.has(mensaje.postId)
       ) {
         texto = 'Alguien comentó una publicación tuya'
+      } else if (mensaje.type === 'notification:new' && mensaje.notification) {
+        const notificacion = mensaje.notification
+        const actor = `${notificacion.actor?.name || ''} ${notificacion.actor?.lastName || ''}`.trim() || 'Alguien'
+        if (notificacion.type === 'follow') texto = `${actor} comenzó a seguirte`
+        else if (notificacion.type === 'comment:on-post') texto = `${actor} comentó tu publicación`
+        else if (notificacion.type === 'reaction:on-post') texto = `${actor} reaccionó a tu publicación`
+        else if (notificacion.type === 'reaction:on-comment') texto = `${actor} reaccionó a tu comentario`
       }
 
       if (texto) {
@@ -90,6 +117,13 @@ function App() {
     localStorage.setItem('token', datos.token)
     localStorage.setItem('user', JSON.stringify(datos.user))
     setUsuario(datos.user)
+    setNotificaciones(notificacionesGuardadas(datos.user))
+  }
+
+  function actualizarUsuario(datosActualizados) {
+    const usuarioActualizado = { ...usuario, ...datosActualizados }
+    localStorage.setItem('user', JSON.stringify(usuarioActualizado))
+    setUsuario(usuarioActualizado)
   }
 
   function salir() {
@@ -159,34 +193,45 @@ function App() {
                 </svg>
                 Mi mural
               </NavLink>
-              <NavLink to="/mis-companeros" className={linkNav}>
-                <svg
-                  className="h-4 w-4"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  strokeWidth={1.8}
-                  stroke="currentColor"
-                  aria-hidden="true"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z"
-                  />
-                </svg>
-                Mis compañeros
-              </NavLink>
             </div>
 
             <div className="order-2 ml-auto flex shrink-0 items-center gap-2 sm:order-3 sm:ml-0 sm:gap-3">
-              <span className="flex items-center gap-2">
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-cft-naranja to-cft-coral text-xs font-bold text-white">
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setMenuPerfilAbierto((abierto) => !abierto)}
+                  className="flex items-center gap-2 rounded-full"
+                  aria-label="Abrir menú de perfil"
+                >
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-cft-naranja to-cft-coral text-xs font-bold text-white">
                   {usuario.name?.[0]?.toUpperCase() || 'U'}
-                </span>
-                <span className="hidden max-w-32 truncate text-sm font-medium text-cft-carbon sm:inline">
-                  {usuario.name} {usuario.lastName}
-                </span>
-              </span>
+                  </span>
+                  <span className="hidden max-w-32 truncate text-sm font-medium text-cft-carbon sm:inline">
+                    {usuario.name} {usuario.lastName}
+                  </span>
+                  <svg className="hidden h-4 w-4 text-neutral-400 sm:block" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
+                  </svg>
+                </button>
+                {menuPerfilAbierto && (
+                  <div className="absolute right-0 z-30 mt-2 w-52 overflow-hidden rounded-2xl border border-neutral-200 bg-white py-1 shadow-xl">
+                    <NavLink
+                      to="/perfil"
+                      onClick={() => setMenuPerfilAbierto(false)}
+                      className="block px-4 py-2.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100"
+                    >
+                      Ver mi perfil
+                    </NavLink>
+                    <NavLink
+                      to="/mis-companeros"
+                      onClick={() => setMenuPerfilAbierto(false)}
+                      className="block px-4 py-2.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100"
+                    >
+                      Mis compañeros
+                    </NavLink>
+                  </div>
+                )}
+              </div>
               <div className="relative">
                 <button
                   type="button"
@@ -271,6 +316,16 @@ function App() {
               path="/mi-mural/:id"
               element={
                 <Mural usuario={usuario} alExpirarSesion={salir} />
+              }
+            />
+            <Route
+              path="/perfil"
+              element={
+                <Perfil
+                  usuario={usuario}
+                  alActualizarUsuario={actualizarUsuario}
+                  alExpirarSesion={salir}
+                />
               }
             />
             <Route
